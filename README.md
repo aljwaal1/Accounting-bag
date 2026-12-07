@@ -1,32 +1,26 @@
-# Accounting Bag | الحقيبة المحاسبية
+# الحقيبة المحاسبية | Accounting Bag
 
-A bilingual, offline-first Flutter Android accounting toolkit.
+تطبيق Flutter محلي بالعربية والإنجليزية للتعلّم والحسابات المحاسبية. يدعم الوضع الداكن والأقسام المفضلة، ولا يتطلب حسابًا.
 
-## MVP implemented
-- Arabic and English UI with RTL support.
-- 4 working calculators: straight-line depreciation, markup on cost, break-even units, quick ratio.
-- 4 quiz questions with scoring.
-- 5 accounting summaries.
-- 5 double-entry journal examples.
-- 3 read-only accounting templates.
+- حاسبات الفوائد والتمويل والإهلاك والنسب المالية، ودراسة جدوى مع افتراضات قابلة للتعديل.
+- أدوات محاسبية وتمويلية، وقيود وأمثلة وملخّصات واختبارات للتعلّم.
+- حفظ مشروعات الجدوى وسجل الأدوات الاحترافية محليًا، وتصدير السجل إلى CSV وExcel وPDF.
+- الأرقام الناتجة لأغراض تعليمية. تحقّق من الافتراضات والنتائج قبل استعمالها مهنيًا.
 
-No WebView, login, network permissions or ad SDK required for this MVP.
+## Build and verify
 
-## Build
-Install Flutter (Dart >=3.3), then run:
-```bash
-flutter create . --platforms=android --org com.explapp
-flutter pub get
-flutter analyze
-flutter test
-flutter build apk --release
+Use Flutter **3.50.0** and Java **17** with an Android SDK. On Debian/Ubuntu, install `fonts-noto-core`, then copy `NotoNaskhArabic-Regular.ttf` and its license into `assets/fonts/`; see that directory's README.
+
+```sh
+flutter pub get --enforce-lockfile
+flutter analyze --no-fatal-infos
+flutter test --no-pub
+flutter create --project-name accounting_bag --org com.explapp --platforms android --no-pub .
+git restore -- pubspec.yaml pubspec.lock
+# Remove Flutter's generated widget test only if this repo did not supply one.
+git ls-files --error-unmatch test/widget_test.dart >/dev/null 2>&1 || rm -f test/widget_test.dart
+flutter pub get --enforce-lockfile
+flutter build apk --release --no-pub
 ```
-The scaffold step creates missing Android platform folders in this starter repository.
 
-## Roadmap
-1. Add fully editable templates with local storage and proper Excel/PDF export.
-2. Add a content library, search and study progress persistence.
-3. Add further validated calculators and bilingual quizzes with explanations.
-4. Test on actual Android devices before releasing APK/AAB.
-
-Accounting outputs are educational and require verification for professional use.
+GitHub Actions builds the release APK only after analysis and tests pass. The APK artifact includes the checksum, package metadata and signature report. It is a test build unless a production signing key is explicitly configured; it may not install over a build signed with a different key. App data is kept locally, so export any records you need before uninstalling. No Google Play publication is part of this workflow.
