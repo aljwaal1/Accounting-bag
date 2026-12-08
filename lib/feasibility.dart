@@ -560,18 +560,77 @@ class _FeasibilityState extends State<FeasibilityScreen> {
           final irr = FeasibilityAnalysis.irr(flows);
           final discounted =
               FeasibilityAnalysis.discountedPayback(rate / 100, flows);
-          return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                ListTile(
-                    title: const Text('NPV'),
-                    subtitle: Text(npv.toStringAsFixed(2))),
-                ListTile(
-                    title: const Text('IRR'),
-                    subtitle: Text(irr == null
-                        ? t('غير متاح', 'Unavailable')
-                        : '${(irr * 100).toStringAsFixed(2)}%')),
-                ListTile(
+          final colors = Theme.of(context).colorScheme;
+              final positive = npv > 0;
+              final unfavorable = npv < 0;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Card(
+                    color: unfavorable
+                        ? colors.errorContainer
+                        : colors.tertiaryContainer,
+                    child: ListTile(
+                      leading: Icon(
+                        unfavorable
+                            ? Icons.trending_down
+                            : positive
+                            ? Icons.trending_up
+                            : Icons.trending_flat,
+                        color: unfavorable
+                            ? colors.onErrorContainer
+                            : colors.onTertiaryContainer,
+                      ),
+                      textColor: unfavorable
+                          ? colors.onErrorContainer
+                          : colors.onTertiaryContainer,
+                      title: Text(
+                        t(
+                          'صافي القيمة الحالية (NPV)',
+                          'Net present value (NPV)',
+                        ),
+                      ),
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SelectableText(npv.toStringAsFixed(2)),
+                          Text(
+                            unfavorable
+                                ? t(
+                                    'أقل من العائد المستهدف وفق مدخلاتك.',
+                                    'Below the target return under your assumptions.',
+                                  )
+                                : positive
+                                ? t(
+                                    'يتجاوز العائد المستهدف وفق مدخلاتك.',
+                                    'Above the target return under your assumptions.',
+                                  )
+                                : t(
+                                    'يعادل العائد المستهدف وفق مدخلاتك.',
+                                    'Matches the target return under your assumptions.',
+                                  ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  ListTile(
+                    title: Text(
+                      t(
+                        'معدل العائد الداخلي (IRR)',
+                        'Internal rate of return (IRR)',
+                      ),
+                    ),
+                    subtitle: Text(
+                      irr == null
+                          ? t(
+                              'لا يمكن عرض معدل عائد داخلي وحيد موثوق لهذه التدفقات.',
+                              'A reliable single IRR cannot be shown for these cash flows.',
+                            )
+                          : '${(irr * 100).toStringAsFixed(2)}%',
+                    ),
+                  ),
+                  ListTile(
                     title: Text(t('الاسترداد المخصوم', 'Discounted payback')),
                     subtitle: Text(discounted == null
                         ? t('لا يُسترد خلال مدة الدراسة',

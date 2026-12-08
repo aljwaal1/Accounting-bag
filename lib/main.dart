@@ -198,7 +198,7 @@ class _AppState extends State<AccountingBag> {
                           decoration: BoxDecoration(
                               gradient: const LinearGradient(colors: [
                                 Color(0xff2364c9),
-                                Color(0xff18a5a1)
+                                Color(0xff08716e)
                               ]),
                               borderRadius: BorderRadius.circular(18)),
                           child: Text(
@@ -285,7 +285,9 @@ class _AppState extends State<AccountingBag> {
                                           button: true,
                                           child: Material(
                                               color: tab == i
-                                                  ? palette[i]
+                                                  ? Color.alphaBlend(
+                                                      const Color(0x61000000),
+                                                      palette[i])
                                                   : palette[i]
                                                       .withValues(alpha: 0.16),
                                               borderRadius:
@@ -318,7 +320,11 @@ class _AppState extends State<AccountingBag> {
                                                                 : icons[i],
                                                             color: tab == i
                                                                 ? Colors.white
-                                                                : palette[i]),
+                                                                : Color.alphaBlend(
+                                                                    Theme.of(context).brightness == Brightness.dark
+                                                                        ? const Color(0x4dffffff)
+                                                                        : const Color(0x4d000000),
+                                                                    palette[i])),
                                                         Flexible(
                                                             child: Padding(
                                                                 padding: const EdgeInsets

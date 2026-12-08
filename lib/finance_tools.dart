@@ -15,6 +15,9 @@ class FinanceToolsScreen extends StatefulWidget {
 
 class _FinanceToolsState extends State<FinanceToolsScreen> {
   int mode = 0;
+  bool monthlyNominal = false;
+  double? total;
+  double? basis;
   final fields = List.generate(4, (_) => TextEditingController());
   double? answer;
   int? error;
@@ -67,12 +70,16 @@ class _FinanceToolsState extends State<FinanceToolsScreen> {
       ],
       [
         t('الدفعة الدورية', 'Payment per period'),
-        t('الفائدة لكل فترة %', 'Rate per period %'),
+        monthlyNominal
+            ? t('المعدل السنوي الاسمي %', 'Nominal annual rate %')
+            : t('الفائدة لكل فترة %', 'Rate per period %'),
         t('عدد الدفعات', 'Number of payments'),
       ],
       [
         t('مبلغ القرض', 'Loan principal'),
-        t('الفائدة لكل فترة %', 'Rate per period %'),
+        monthlyNominal
+            ? t('المعدل السنوي الاسمي %', 'Nominal annual rate %')
+            : t('الفائدة لكل فترة %', 'Rate per period %'),
         t('عدد الأقساط', 'Number of installments'),
       ],
       [
@@ -80,6 +87,17 @@ class _FinanceToolsState extends State<FinanceToolsScreen> {
         t('القيمة النهائية', 'Ending value'),
         t('المدة بالسنوات', 'Years'),
       ],
+    ];
+    final recurring = mode == 5 || mode == 6;
+    const samples = [
+      [10000, 8, 2],
+      [10000, 8, 2, 12],
+      [12, 12],
+      [12100, 10, 2],
+      [10000, 10, 2],
+      [500, 1, 12],
+      [12000, 1, 12],
+      [10000, 12100, 2],
     ];
     void calculate() {
       final values = <double>[];
@@ -102,6 +120,7 @@ class _FinanceToolsState extends State<FinanceToolsScreen> {
       final validCount =
           count > 0 && count == count.roundToDouble() && count <= 365;
       final validPeriods = c > 0 && c == c.roundToDouble() && c <= 1200;
+      final rate = recurring && monthlyNominal ? b / 12 : b;
       switch (mode) {
         case 0:
           if (a >= 0 && b >= 0 && c >= 0) result = FinanceMath.simple(a, b, c);
@@ -124,29 +143,66 @@ class _FinanceToolsState extends State<FinanceToolsScreen> {
           break;
         case 5:
           if (a >= 0 && b >= 0 && validPeriods)
-            result = FinanceMath.annuityFuture(a, b, c.toInt());
+            result = FinanceMath.annuityFuture(a, rate, c.toInt());
           break;
         case 6:
           if (a > 0 && b >= 0 && validPeriods)
-            result = FinanceMath.loanPayment(a, b, c.toInt());
+            result = FinanceMath.loanPayment(a, rate, c.toInt());
           break;
         case 7:
           if (a > 0 && b > 0 && c > 0) result = FinanceMath.cagr(a, b, c);
           break;
       }
       setState(() {
-        final valid = result != null && result.isFinite;
+        final accumulated = mode == 6 ? (result ?? 0) * c : result;
+        final starting = mode == 5 ? a * c : a;
+        final valid =
+            result != null &&
+            result.isFinite &&
+            (!recurring || (accumulated!.isFinite && starting.isFinite));
+        total = valid && recurring ? accumulated : null;
+        basis = valid && recurring ? starting : null;
         answer = valid ? result : null;
         error = valid ? null : 2;
       });
     }
 
+    final colors = Theme.of(context).colorScheme;
     return ListView(
       padding: const EdgeInsets.all(12),
       children: [
-        Text(
-          t('الرياضيات المالية والفوائد', 'Financial mathematics & interest'),
-          style: Theme.of(context).textTheme.titleLarge,
+        Card(
+          color: colors.primaryContainer,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.calculate_outlined,
+                  color: colors.onPrimaryContainer,
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  t(
+                    'الرياضيات المالية والفوائد',
+                    'Financial mathematics & interest',
+                  ),
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    color: colors.onPrimaryContainer,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                Text(
+                  t(
+                    'جرّب مثالًا ثم استبدل الأرقام بأرقامك.',
+                    'Try an example, then enter your own figures.',
+                  ),
+                  style: TextStyle(color: colors.onPrimaryContainer),
+                ),
+              ],
+            ),
+          ),
         ),
         const SizedBox(height: 12),
         DropdownButtonFormField<int>(
@@ -161,6 +217,7 @@ class _FinanceToolsState extends State<FinanceToolsScreen> {
           ),
           onChanged: (v) => setState(() {
             mode = v ?? 0;
+            monthlyNominal = false;
             answer = null;
             error = null;
             for (final f in fields) {
@@ -169,6 +226,46 @@ class _FinanceToolsState extends State<FinanceToolsScreen> {
           }),
         ),
         const SizedBox(height: 12),
+        if (recurring)
+          SwitchListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+            title: Text(
+              t(
+                'دفعات شهرية بمعدل سنوي اسمي',
+                'Monthly payments with nominal annual rate',
+              ),
+            ),
+            subtitle: Text(
+              t(
+                'المعدل الدوري = السنوي ÷ ١٢؛ أدخل عدد الأشهر.',
+                'Periodic rate = annual rate ÷ 12; enter the number of months.',
+              ),
+            ),
+            value: monthlyNominal,
+            onChanged: (value) => setState(() {
+              monthlyNominal = value;
+              fields[1].clear();
+              answer = null;
+              error = null;
+            }),
+          ),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton.icon(
+            icon: const Icon(Icons.lightbulb_outline),
+            label: Text(t('جرّب مثالًا عمليًا', 'Try a worked example')),
+            onPressed: () {
+              for (var i = 0; i < samples[mode].length; i++) {
+                fields[i].text =
+                    (i == 1 && recurring && monthlyNominal
+                            ? samples[mode][i] * 12
+                            : samples[mode][i])
+                        .toString();
+              }
+              calculate();
+            },
+          ),
+        ),
         for (var i = 0; i < labels[mode].length; i++)
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
@@ -223,12 +320,47 @@ class _FinanceToolsState extends State<FinanceToolsScreen> {
               ),
             ),
           ),
-        Text(
-          t(
-            'في الدفعات والقروض: أدخل معدل الفائدة لكل فترة دفع، وليس المعدل السنوي. تُفترض الدفعات في نهاية الفترة.',
-            'For annuities and loans enter the rate per payment period, not the annual rate. Payments are assumed at period end.',
+        if (recurring && answer != null && total != null && basis != null)
+          Card(
+            color: colors.secondaryContainer,
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    mode == 6
+                        ? '${t('إجمالي الأقساط', 'Total installments')}: ${total!.toStringAsFixed(2)}'
+                        : '${t('مجموع الإيداعات', 'Total deposits')}: ${basis!.toStringAsFixed(2)}',
+                  ),
+                  Text(
+                    '${t('الفائدة التقديرية', 'Estimated interest')}: ${(total! - basis!).clamp(0.0, double.infinity).toStringAsFixed(2)}',
+                  ),
+                ],
+              ),
+            ),
           ),
-        ),
+        if (recurring)
+          Text(
+            t(
+              'دفعات متساوية في نهاية كل فترة، بمعدل ثابت، دون رسوم أو ضرائب. أُجري الحساب قبل تقريب الأقساط؛ ليس عرضًا مصرفيًا.',
+              'Equal end-of-period payments at a constant rate. Excludes fees and taxes; calculated before rounding installments. Not a lender quote.',
+            ),
+          ),
+        if (mode == 2)
+          Text(
+            t(
+              'يعكس التركيب فقط، وليس تكلفة قرض تشمل الرسوم.',
+              'Includes compounding only, not borrowing fees.',
+            ),
+          ),
+        if (mode == 7)
+          Text(
+            t(
+              'معدل نمو سنوي مكافئ دون إيداعات أو سحوبات خلال المدة.',
+              'Equivalent annual growth without intervening deposits or withdrawals.',
+            ),
+          ),
       ],
     );
   }
