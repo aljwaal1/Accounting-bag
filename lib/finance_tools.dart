@@ -13,6 +13,15 @@ class FinanceToolsScreen extends StatefulWidget {
   State<FinanceToolsScreen> createState() => _FinanceToolsState();
 }
 
+enum _FieldError {
+  blank,
+  invalidFormat,
+  negative,
+  notPositive,
+  compounds,
+  payments,
+}
+
 class _FinanceToolsState extends State<FinanceToolsScreen> {
   int mode = 0;
   bool monthlyNominal = false;
@@ -20,12 +29,83 @@ class _FinanceToolsState extends State<FinanceToolsScreen> {
   double? basis;
   final fields = List.generate(4, (_) => TextEditingController());
   double? answer;
-  int? error;
+  final _focusNodes = List.generate(4, (_) => FocusNode());
+  var _fieldErrors = <int, _FieldError>{};
+  bool _resultOutOfRange = false;
+
+  int? _maximumCount(int index) => switch ((mode, index)) {
+    (1, 3) || (2, 1) => 365,
+    (5, 2) || (6, 2) => 1200,
+    _ => null,
+  };
+
+  _FieldError? _validateField(int index, String raw, double? number) {
+    if (raw.trim().isEmpty) return _FieldError.blank;
+    if (number == null) return _FieldError.invalidFormat;
+    final maximum = _maximumCount(index);
+    if (maximum != null) {
+      if (number < 1 || number > maximum || number != number.roundToDouble()) {
+        return maximum == 365 ? _FieldError.compounds : _FieldError.payments;
+      }
+      return null;
+    }
+    final positive = mode == 7 || (mode == 6 && index == 0);
+    if (positive && number <= 0) return _FieldError.notPositive;
+    if (number < 0) return _FieldError.negative;
+    return null;
+  }
+
+  String? _errorText(int index) => switch (_fieldErrors[index]) {
+    _FieldError.blank => t('أدخل قيمة لهذا الحقل.', 'Enter a value.'),
+    _FieldError.invalidFormat => t(
+      'أدخل رقمًا مثل ١٬٢٣٤٫٥٠.',
+      'Enter a number such as 1,234.50.',
+    ),
+    _FieldError.negative => t(
+      'أدخل صفرًا أو رقمًا موجبًا.',
+      'Enter zero or a positive number.',
+    ),
+    _FieldError.notPositive => t(
+      'أدخل رقمًا أكبر من صفر.',
+      'Enter a number greater than zero.',
+    ),
+    _FieldError.compounds => t(
+      'أدخل عددًا صحيحًا من ١ إلى ٣٦٥.',
+      'Enter a whole number from 1 to 365.',
+    ),
+    _FieldError.payments => t(
+      'أدخل عددًا صحيحًا من ١ إلى ١٢٠٠.',
+      'Enter a whole number from 1 to 1,200.',
+    ),
+    null => null,
+  };
+
+  void _clearResult() {
+    answer = total = basis = null;
+    _resultOutOfRange = false;
+  }
+
+  void _focusFirstInvalid(int index) {
+    // The form has at most four fields. Keeping them mounted means keyboard
+    // recovery can reach even the first field from the bottom of the form.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_fieldErrors.containsKey(index)) return;
+      final node = _focusNodes[index];
+      final fieldContext = node.context;
+      if (fieldContext == null) return;
+      node.requestFocus();
+      Scrollable.ensureVisible(fieldContext, alignment: .14);
+    });
+  }
+
   String t(String ar, String en) => widget.en ? en : ar;
   @override
   void dispose() {
     for (final c in fields) {
       c.dispose();
+    }
+    for (final node in _focusNodes) {
+      node.dispose();
     }
     super.dispose();
   }
@@ -101,58 +181,42 @@ class _FinanceToolsState extends State<FinanceToolsScreen> {
     ];
     void calculate() {
       final values = <double>[];
+      final errors = <int, _FieldError>{};
       for (var i = 0; i < labels[mode].length; i++) {
-        final value = parseAccountingNumber(fields[i].text.trim());
-        if (value == null || !value.isFinite) {
-          setState(() {
-            answer = null;
-            error = 1;
-          });
-          return;
+        final raw = fields[i].text;
+        final value = parseAccountingNumber(raw);
+        final problem = _validateField(i, raw, value);
+        if (problem != null) {
+          errors[i] = problem;
+        } else {
+          values.add(value!);
         }
-        values.add(value);
       }
+      if (errors.isNotEmpty) {
+        setState(() {
+          _clearResult();
+          _fieldErrors = errors;
+        });
+        _focusFirstInvalid(errors.keys.first);
+        return;
+      }
+
       final a = values[0],
           b = values[1],
           c = values.length > 2 ? values[2] : 0.0;
-      double? result;
       final count = values.length > 3 ? values[3] : b;
-      final validCount =
-          count > 0 && count == count.roundToDouble() && count <= 365;
-      final validPeriods = c > 0 && c == c.roundToDouble() && c <= 1200;
       final rate = recurring && monthlyNominal ? b / 12 : b;
-      switch (mode) {
-        case 0:
-          if (a >= 0 && b >= 0 && c >= 0) result = FinanceMath.simple(a, b, c);
-          break;
-        case 1:
-          if (a >= 0 && b >= 0 && c >= 0 && validCount)
-            result = FinanceMath.compound(a, b, c, count.toInt());
-          break;
-        case 2:
-          if (a >= 0 && validCount)
-            result = FinanceMath.effectiveRate(a, count.toInt());
-          break;
-        case 3:
-          if (a >= 0 && b >= 0 && c >= 0)
-            result = FinanceMath.presentValue(a, b, c);
-          break;
-        case 4:
-          if (a >= 0 && b >= 0 && c >= 0)
-            result = FinanceMath.futureValue(a, b, c);
-          break;
-        case 5:
-          if (a >= 0 && b >= 0 && validPeriods)
-            result = FinanceMath.annuityFuture(a, rate, c.toInt());
-          break;
-        case 6:
-          if (a > 0 && b >= 0 && validPeriods)
-            result = FinanceMath.loanPayment(a, rate, c.toInt());
-          break;
-        case 7:
-          if (a > 0 && b > 0 && c > 0) result = FinanceMath.cagr(a, b, c);
-          break;
-      }
+      final result = switch (mode) {
+        0 => FinanceMath.simple(a, b, c),
+        1 => FinanceMath.compound(a, b, c, count.toInt()),
+        2 => FinanceMath.effectiveRate(a, count.toInt()),
+        3 => FinanceMath.presentValue(a, b, c),
+        4 => FinanceMath.futureValue(a, b, c),
+        5 => FinanceMath.annuityFuture(a, rate, c.toInt()),
+        6 => FinanceMath.loanPayment(a, rate, c.toInt()),
+        7 => FinanceMath.cagr(a, b, c),
+        _ => null,
+      };
       setState(() {
         final accumulated = mode == 6 ? (result ?? 0) * c : result;
         final starting = mode == 5 ? a * c : a;
@@ -163,13 +227,13 @@ class _FinanceToolsState extends State<FinanceToolsScreen> {
         total = valid && recurring ? accumulated : null;
         basis = valid && recurring ? starting : null;
         answer = valid ? result : null;
-        error = valid ? null : 2;
+        _fieldErrors = errors;
+        _resultOutOfRange = !valid;
       });
     }
 
     final colors = Theme.of(context).colorScheme;
-    return ListView(
-      padding: const EdgeInsets.all(12),
+    return _scrollableForm(
       children: [
         Card(
           color: colors.primaryContainer,
@@ -218,8 +282,8 @@ class _FinanceToolsState extends State<FinanceToolsScreen> {
           onChanged: (v) => setState(() {
             mode = v ?? 0;
             monthlyNominal = false;
-            answer = null;
-            error = null;
+            _clearResult();
+            _fieldErrors.clear();
             for (final f in fields) {
               f.clear();
             }
@@ -245,8 +309,8 @@ class _FinanceToolsState extends State<FinanceToolsScreen> {
             onChanged: (value) => setState(() {
               monthlyNominal = value;
               fields[1].clear();
-              answer = null;
-              error = null;
+              _clearResult();
+              _fieldErrors.clear();
             }),
           ),
         Align(
@@ -271,8 +335,9 @@ class _FinanceToolsState extends State<FinanceToolsScreen> {
             padding: const EdgeInsets.only(bottom: 10),
             child: TextField(
               controller: fields[i],
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
+              focusNode: _focusNodes[i],
+              keyboardType: TextInputType.numberWithOptions(
+                decimal: _maximumCount(i) == null,
               ),
               textDirection: TextDirection.ltr,
               textInputAction: i == labels[mode].length - 1
@@ -282,20 +347,25 @@ class _FinanceToolsState extends State<FinanceToolsScreen> {
                   ? (_) => calculate()
                   : null,
               onChanged: (_) {
-                if (answer != null || error != null)
+                if (answer != null ||
+                    _resultOutOfRange ||
+                    _fieldErrors.containsKey(i)) {
                   setState(() {
-                    answer = null;
-                    error = null;
+                    _clearResult();
+                    _fieldErrors.remove(i);
                   });
+                }
               },
               decoration: InputDecoration(
                 labelText: labels[mode][i],
+                errorText: _errorText(i),
+                errorMaxLines: 4,
                 border: const OutlineInputBorder(),
               ),
             ),
           ),
         FilledButton(onPressed: calculate, child: Text(t('احسب', 'Calculate'))),
-        if (answer != null || error != null)
+        if (answer != null || _resultOutOfRange)
           Padding(
             padding: const EdgeInsets.all(12),
             child: Semantics(
@@ -303,20 +373,12 @@ class _FinanceToolsState extends State<FinanceToolsScreen> {
               child: SelectableText(
                 answer != null
                     ? '${t('النتيجة', 'Result')}: ${answer!.toStringAsFixed(2)}${mode == 2 || mode == 7 ? '%' : ''}'
-                    : error == 1
-                    ? t(
-                        'أدخل أرقامًا صحيحة لجميع الحقول',
-                        'Enter valid numbers in all fields',
-                      )
                     : t(
-                        'تحقق من القيم والمدة والمعدلات',
-                        'Check values, terms and rates',
+                        'تعذّر عرض النتيجة بهذه القيم. راجع المبلغ أو المدة أو المعدّل.',
+                        'These inputs produce an unsupported result. Check the amount, term or rate.',
                       ),
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  color: error == null
-                      ? null
-                      : Theme.of(context).colorScheme.error,
-                ),
+                style: Theme.of(context).textTheme.titleMedium
+                    ?.copyWith(color: _resultOutOfRange ? colors.error : null),
               ),
             ),
           ),
@@ -362,6 +424,16 @@ class _FinanceToolsState extends State<FinanceToolsScreen> {
             ),
           ),
       ],
+    );
+  }
+
+  Widget _scrollableForm({required List<Widget> children}) {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      ),
     );
   }
 }
