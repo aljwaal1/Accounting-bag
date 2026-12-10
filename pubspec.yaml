@@ -1,9 +1,9 @@
 name: accounting_bag
 description: Offline bilingual accounting toolkit for students and professionals.
 publish_to: none
-version: 0.2.0+2
+version: 0.3.1+4
 environment:
-  sdk: '>=3.3.0 <4.0.0'
+  sdk: '>=3.14.0 <4.0.0'
 dependencies:
   sqflite: ^2.4.2
   excel: ^4.0.6

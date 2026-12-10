@@ -1,0 +1,12 @@
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+build/
+android/
+ios/
+.idea/
+*.iml
+assets/fonts/NotoNaskhArabic-Regular.ttf
+assets/fonts/LICENSE.txt
+release/
+*-build.log
