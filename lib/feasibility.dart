@@ -1,3 +1,8 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:shared_preferences/shared_preferences.dart';
+
 import 'project_store.dart';
 import 'number_input.dart';
 import 'feasibility_analysis.dart';
@@ -61,7 +66,17 @@ class FeasibilityScreen extends StatefulWidget {
   State<FeasibilityScreen> createState() => _FeasibilityState();
 }
 
-class _FeasibilityState extends State<FeasibilityScreen> {
+class _FeasibilityState extends State<FeasibilityScreen>
+    with WidgetsBindingObserver {
+  static const _draftKey = 'feasibility_working_draft_v1';
+  SharedPreferences? _draftPreferences;
+  Timer? _draftTimer;
+  bool _draftReady = false;
+  bool _draftPending = false;
+  bool _draftRestored = false;
+  bool _draftUnavailable = false;
+  String? projectError;
+
   final items = <FeasibilityItem>[];
   final category = TextEditingController(),
       description = TextEditingController(),
@@ -93,8 +108,106 @@ class _FeasibilityState extends State<FeasibilityScreen> {
         FeasibilityFrequency.monthly => t('شهري', 'Monthly'),
         FeasibilityFrequency.yearly => t('سنوي', 'Yearly')
       };
+  List<TextEditingController> get _draftControllers => [
+        projectName, category, description, quantity, price, discountRate,
+        growthRate, costGrowthRate, years, recovery,
+      ];
+
+  bool get _hasPendingItem =>
+      editing != null ||
+      category.text.trim().isNotEmpty ||
+      description.text.trim().isNotEmpty ||
+      quantity.text.trim() != '1' ||
+      price.text.trim().isNotEmpty ||
+      kind != FeasibilityKind.operatingFixed ||
+      frequency != FeasibilityFrequency.monthly;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    for (final controller in _draftControllers) {
+      controller.addListener(_scheduleDraft);
+    }
+    unawaited(_restoreDraft());
+  }
+
+  Future<void> _restoreDraft() async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      if (!mounted) return;
+      _draftPreferences = preferences;
+      final raw = preferences.getString(_draftKey);
+      if (raw != null) {
+        final data = jsonDecode(raw) as Map<String, dynamic>;
+        _applyProjectData(data,
+            name: data['name'] as String, restoreEditor: true);
+        _draftRestored = true;
+      }
+    } catch (_) {
+      if (mounted) _draftUnavailable = true;
+    } finally {
+      if (mounted) setState(() => _draftReady = true);
+    }
+  }
+
+  void _scheduleDraft() {
+    if (!_draftReady || _draftPreferences == null) return;
+    _draftPending = true;
+    _draftTimer?.cancel();
+    _draftTimer = Timer(const Duration(milliseconds: 350), _flushDraft);
+  }
+
+  void _flushDraft() {
+    _draftTimer?.cancel();
+    _draftTimer = null;
+    final preferences = _draftPreferences;
+    if (preferences == null || !_draftPending) return;
+    _draftPending = false;
+    final payload = jsonEncode({
+      ..._projectData(),
+      'name': projectName.text,
+      'editor': {
+        'category': category.text,
+        'description': description.text,
+        'quantity': quantity.text,
+        'price': price.text,
+        'kind': kind.name,
+        'frequency': frequency.name,
+        'editing': editing,
+      },
+    });
+    unawaited(_persistDraft(preferences, payload));
+  }
+
+  Future<void> _persistDraft(
+      SharedPreferences preferences, String payload) async {
+    try {
+      if (!await preferences.setString(_draftKey, payload)) {
+        throw StateError('Unable to persist feasibility draft');
+      }
+    } catch (_) {
+      if (mounted && !_draftUnavailable) {
+        setState(() => _draftUnavailable = true);
+      }
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) _flushDraft();
+  }
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _flushDraft();
+    for (final controller in _draftControllers) {
+      controller.removeListener(_scheduleDraft);
+    }
     category.dispose();
     description.dispose();
     quantity.dispose();
@@ -160,7 +273,9 @@ class _FeasibilityState extends State<FeasibilityScreen> {
       }
       showProjection = false;
       reset();
+      projectError = null;
     });
+    _scheduleDraft();
   }
 
   void edit(int i) {
@@ -176,18 +291,11 @@ class _FeasibilityState extends State<FeasibilityScreen> {
       showProjection = false;
       error = null;
     });
+    _scheduleDraft();
   }
 
   final projectName = TextEditingController();
-  Future<void> saveProject() async {
-    if (projectBusy) return;
-    final name = projectName.text.trim();
-    if (name.isEmpty) {
-      setState(() => error = t(
-          'اكتب اسم المشروع قبل الحفظ', 'Enter a project name before saving'));
-      return;
-    }
-    final data = <String, dynamic>{
+  Map<String, dynamic> _projectData() => {
       'items': items
           .map((x) => {
                 'category': x.category,
@@ -204,9 +312,25 @@ class _FeasibilityState extends State<FeasibilityScreen> {
       'years': years.text,
       'recovery': recovery.text,
     };
+
+  Future<void> saveProject() async {
+    if (projectBusy) return;
+    final name = projectName.text.trim();
+    if (name.isEmpty) {
+      setState(() => projectError = t(
+          'اكتب اسم المشروع قبل الحفظ', 'Enter a project name before saving'));
+      return;
+    }
+    if (_hasPendingItem) {
+      setState(() => projectError = t(
+          'أضف البند غير المكتمل أو ألغِه قبل حفظ المشروع.',
+          'Add or cancel the unfinished item before saving the project.'));
+      return;
+    }
+    final data = _projectData();
     setState(() {
       projectBusy = true;
-      error = null;
+      projectError = null;
     });
     try {
       if (!await ProjectStore.save(name, data)) {
@@ -234,18 +358,77 @@ class _FeasibilityState extends State<FeasibilityScreen> {
             SnackBar(content: Text(t('تم حفظ المشروع', 'Project saved'))));
     } catch (_) {
       if (mounted)
-        setState(() => error = t('تعذر حفظ المشروع على الجهاز',
+        setState(() => projectError = t('تعذر حفظ المشروع على الجهاز',
             'Unable to save the project on this device'));
     } finally {
       if (mounted) setState(() => projectBusy = false);
     }
   }
 
+  void _applyProjectData(Map<String, dynamic> data,
+      {required String name, bool restoreEditor = false}) {
+    final restored = (data['items'] as List)
+        .map((x) => FeasibilityItem(
+            category: x['category'] as String,
+            description: x['description'] as String,
+            kind: FeasibilityKind.values.byName(x['kind'] as String),
+            frequency:
+                FeasibilityFrequency.values.byName(x['frequency'] as String),
+            quantity: (x['quantity'] as num).toDouble(),
+            unitPrice: (x['unitPrice'] as num).toDouble()))
+        .toList();
+    final discount = (data['discount'] as String?) ?? '10';
+    final growth = (data['growth'] as String?) ?? '0';
+    final costGrowth = (data['costGrowth'] as String?) ?? '0';
+    final horizon = (data['years'] as String?) ?? '5';
+    final terminal = (data['recovery'] as String?) ?? '0';
+    if (restored.any((item) =>
+        item.quantity <= 0 || item.unitPrice < 0 || !item.annual.isFinite)) {
+      throw const FormatException('Invalid project item totals');
+    }
+    final editor = restoreEditor ? data['editor'] as Map<String, dynamic> : null;
+    final index = editor?['editing'] as int?;
+    final pending = editor == null
+        ? null
+        : (
+            editor['category'] as String,
+            editor['description'] as String,
+            editor['quantity'] as String,
+            editor['price'] as String,
+            FeasibilityKind.values.byName(editor['kind'] as String),
+            FeasibilityFrequency.values.byName(editor['frequency'] as String),
+            index != null && index >= 0 && index < restored.length ? index : null,
+          );
+    // Validate and decode before changing any visible form data.
+    setState(() {
+      items
+        ..clear()
+        ..addAll(restored);
+      reset();
+      projectName.text = name;
+      discountRate.text = discount;
+      growthRate.text = growth;
+      costGrowthRate.text = costGrowth;
+      years.text = horizon;
+      recovery.text = terminal;
+      if (pending != null) {
+        category.text = pending.$1;
+        description.text = pending.$2;
+        quantity.text = pending.$3;
+        price.text = pending.$4;
+        kind = pending.$5;
+        frequency = pending.$6;
+        editing = pending.$7;
+      }
+      showProjection = false;
+    });
+  }
+
   Future<void> openProject() async {
     if (projectBusy) return;
     setState(() {
       projectBusy = true;
-      error = null;
+      projectError = null;
     });
     try {
       final names = await ProjectStore.names();
@@ -273,42 +456,11 @@ class _FeasibilityState extends State<FeasibilityScreen> {
       final data = await ProjectStore.load(name);
       if (!mounted) return;
       if (data == null) throw const FormatException('Saved project missing');
-      final restored = (data['items'] as List)
-          .map((x) => FeasibilityItem(
-              category: x['category'] as String,
-              description: x['description'] as String,
-              kind: FeasibilityKind.values.byName(x['kind'] as String),
-              frequency:
-                  FeasibilityFrequency.values.byName(x['frequency'] as String),
-              quantity: (x['quantity'] as num).toDouble(),
-              unitPrice: (x['unitPrice'] as num).toDouble()))
-          .toList();
-      final discount = (data['discount'] as String?) ?? '10';
-      final growth = (data['growth'] as String?) ?? '0';
-      final costGrowth = (data['costGrowth'] as String?) ?? '0';
-      final horizon = (data['years'] as String?) ?? '5';
-      final terminal = (data['recovery'] as String?) ?? '0';
-      if (restored.any((item) =>
-          item.quantity <= 0 || item.unitPrice < 0 || !item.annual.isFinite)) {
-        throw const FormatException('Invalid project item totals');
-      }
-      // Read the whole record first; a failed load never discards the draft.
-      setState(() {
-        items
-          ..clear()
-          ..addAll(restored);
-        reset();
-        projectName.text = name;
-        discountRate.text = discount;
-        growthRate.text = growth;
-        costGrowthRate.text = costGrowth;
-        years.text = horizon;
-        recovery.text = terminal;
-        showProjection = false;
-      });
+      _applyProjectData(data, name: name);
+      _scheduleDraft();
     } catch (_) {
       if (mounted)
-        setState(() => error = t(
+        setState(() => projectError = t(
             'تعذر فتح المشروع. بقيت بياناتك الحالية كما هي.',
             'Unable to open the project. Your current data was kept.'));
     } finally {
@@ -318,6 +470,9 @@ class _FeasibilityState extends State<FeasibilityScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!_draftReady) {
+      return const Center(child: CircularProgressIndicator());
+    }
     final revenue = FeasibilityModel.annualRevenue(items),
         costs = FeasibilityModel.annualOperatingCosts(items),
         initial = FeasibilityModel.initialOutlay(items),
@@ -333,8 +488,17 @@ class _FeasibilityState extends State<FeasibilityScreen> {
           'أضف أي تصنيف وبند إيراد أو مصروف أو استثمار. هذا تقدير تشغيلي أولي، وليس دراسة جدوى نهائية.',
           'Add custom revenue, expense or investment categories. This is an initial operating estimate, not a complete feasibility study.')),
       const SizedBox(height: 12),
+      if (_draftUnavailable)
+        Text(t('الحفظ التلقائي غير متاح. احفظ المشروع بالاسم لحماية عملك.',
+            'Local draft recovery is unavailable. Save by name to keep your work.')),
+      if (_draftRestored && !_draftUnavailable)
+        Text(t('استُعيدت مسودة العمل من هذا الجهاز.',
+            'Working draft restored from this device.')),
       TextField(
           controller: projectName,
+          onChanged: (_) {
+            if (projectError != null) setState(() => projectError = null);
+          },
           decoration:
               InputDecoration(labelText: t('اسم المشروع', 'Project name'))),
       Wrap(spacing: 8, children: [
@@ -346,6 +510,15 @@ class _FeasibilityState extends State<FeasibilityScreen> {
             onPressed: projectBusy ? null : openProject,
             child: Text(t('فتح مشروع', 'Open project'))),
       ]),
+      if (projectError case final message?)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Semantics(
+            liveRegion: true,
+            child: Text(message,
+                style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          ),
+        ),
       TextField(
           controller: category,
           decoration: InputDecoration(
@@ -368,14 +541,17 @@ class _FeasibilityState extends State<FeasibilityScreen> {
           items: FeasibilityKind.values
               .map((k) => DropdownMenuItem(value: k, child: Text(kindName(k))))
               .toList(),
-          onChanged: (v) => setState(() {
-                showProjection = false;
-                kind = v ?? kind;
-                frequency = (kind == FeasibilityKind.startup ||
-                        kind == FeasibilityKind.investment)
-                    ? FeasibilityFrequency.once
-                    : FeasibilityFrequency.monthly;
-              })),
+          onChanged: (v) {
+            setState(() {
+              showProjection = false;
+              kind = v ?? kind;
+              frequency = (kind == FeasibilityKind.startup ||
+                      kind == FeasibilityKind.investment)
+                  ? FeasibilityFrequency.once
+                  : FeasibilityFrequency.monthly;
+            });
+            _scheduleDraft();
+          }),
       const SizedBox(height: 8),
       DropdownButtonFormField<FeasibilityFrequency>(
           key: ValueKey('${kind.name}-${frequency.name}'),
@@ -391,10 +567,13 @@ class _FeasibilityState extends State<FeasibilityScreen> {
               .map((f) =>
                   DropdownMenuItem(value: f, child: Text(frequencyName(f))))
               .toList(),
-          onChanged: (v) => setState(() {
-                showProjection = false;
-                frequency = v ?? frequency;
-              })),
+          onChanged: (v) {
+            setState(() {
+              showProjection = false;
+              frequency = v ?? frequency;
+            });
+            _scheduleDraft();
+          }),
       const SizedBox(height: 8),
       Row(children: [
         Expanded(
@@ -427,10 +606,21 @@ class _FeasibilityState extends State<FeasibilityScreen> {
           label: Text(editing == null
               ? t('إضافة البند', 'Add item')
               : t('حفظ التعديل', 'Save changes'))),
-      if (editing != null)
-        TextButton(
-            onPressed: () => setState(reset),
-            child: Text(t('إلغاء التعديل', 'Cancel editing'))),
+      Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: TextButton(
+          onPressed: () {
+            setState(() {
+              reset();
+              projectError = null;
+            });
+            _scheduleDraft();
+          },
+          child: Text(editing != null
+              ? t('إلغاء التعديل', 'Cancel editing')
+              : t('مسح إدخال البند', 'Clear item input')),
+        ),
+      ),
       const Divider(),
       for (var i = 0; i < items.length; i++)
         Card(
@@ -445,11 +635,18 @@ class _FeasibilityState extends State<FeasibilityScreen> {
                       icon: const Icon(Icons.edit_outlined)),
                   IconButton(
                       tooltip: t('حذف', 'Delete'),
-                      onPressed: () => setState(() {
-                            items.removeAt(i);
-                            showProjection = false;
+                      onPressed: () {
+                        setState(() {
+                          items.removeAt(i);
+                          showProjection = false;
+                          if (editing == i) {
                             reset();
-                          }),
+                          } else if (editing != null && editing! > i) {
+                            editing = editing! - 1;
+                          }
+                        });
+                        _scheduleDraft();
+                      },
                       icon: const Icon(Icons.delete_outline)),
                 ]))),
       const Divider(),
