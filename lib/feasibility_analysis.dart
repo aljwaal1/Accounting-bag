@@ -35,22 +35,48 @@ class FeasibilityAnalysis {
     }
     if (signChanges != 1) return null;
     final scale = flows.map((x) => x.abs()).reduce(math.max);
-    final normalized = flows.map((x) => x / scale).toList(growable: false);
+    final first = flows.indexWhere((x) => x != 0);
+    final last = flows.lastIndexWhere((x) => x != 0);
+    final normalized = flows
+        .getRange(first, last + 1)
+        .map((x) => x / scale)
+        .toList(growable: false);
     bool sameSign(double a, double b) =>
         a != 0 && b != 0 && a.isNegative == b.isNegative;
-    var lo = -0.9999;
+    // Evaluate a polynomial with the same sign as NPV, multiplying
+    // only by factors in [0, 1]. For negative rates, this is NPV times
+    // (1+rate)^(last period); avoiding direct discounting prevents overflow.
+    double signedValue(double rate) {
+      final growth = 1 + rate;
+      var value = 0.0;
+      if (growth < 1) {
+        for (final flow in normalized) {
+          value = value * growth + flow;
+        }
+      } else {
+        for (final flow in normalized.reversed) {
+          value = value / growth + flow;
+        }
+      }
+      return value;
+    }
+
+    var lo = -1 + 1.1102230246251565e-16; // closest double above -1
     var hi = 1.0;
-    var left = npv(lo, normalized);
-    var right = npv(hi, normalized);
+    var left = signedValue(lo);
+    var right = signedValue(hi);
     while (sameSign(left, right) && hi < 1000000) {
       hi = hi * 2 + 1;
-      right = npv(hi, normalized);
+      right = signedValue(hi);
     }
+    if (left == 0) return lo;
+    if (right == 0) return hi;
     if (sameSign(left, right)) return null;
     for (var i = 0; i < 180; i++) {
       final mid = (lo + hi) / 2;
-      final value = npv(mid, normalized);
-      if (value == 0 || (hi - lo) < 1e-12) return mid;
+      if (mid == lo || mid == hi) return mid;
+      final value = signedValue(mid);
+      if (value == 0) return mid;
       if (!sameSign(left, value)) {
         hi = mid;
       } else {
@@ -61,20 +87,45 @@ class FeasibilityAnalysis {
     return (lo + hi) / 2;
   }
 
-  static double? discountedPayback(double rate, List<double> flows) {
-    if (!rate.isFinite ||
+  /// Interpolates recurring net cash flow within a year, but treats the
+  /// separately identified terminal recovery as received only at year-end.
+  static double? discountedPayback(
+    double rate,
+    List<double> flows, {
+    double terminalRecovery = 0,
+  }) {
+    if (!terminalRecovery.isFinite ||
+        terminalRecovery < 0 ||
+        !rate.isFinite ||
         rate <= -1 ||
         flows.length < 2 ||
         flows.any((x) => !x.isFinite) ||
         flows.first >= 0)
       return null;
     var cumulative = flows.first;
+    bool covers(double outstanding, double inflow) {
+      // Allow only a few floating-point units at an exact break-even.
+      return inflow >= outstanding ||
+          (inflow.isFinite &&
+              outstanding.isFinite &&
+              outstanding - inflow <=
+                  outstanding.abs() * 8.881784197001252e-16);
+    }
+
     for (var i = 1; i < flows.length; i++) {
-      final discounted = flows[i] / math.pow(1 + rate, i);
-      if (discounted > 0 && cumulative + discounted >= 0) {
-        return (i - 1) + (-cumulative) / discounted;
+      final recovery = i == flows.length - 1 ? terminalRecovery : 0.0;
+      final factor = math.pow(1 + rate, i);
+      final discountedOperating = (flows[i] - recovery) / factor;
+      if (discountedOperating > 0 && covers(-cumulative, discountedOperating)) {
+        return (i - 1) + math.min(1.0, (-cumulative) / discountedOperating);
       }
-      cumulative += discounted;
+      // Use the total final flow for this check, so the one-off receipt
+      // cannot cause a fractional-year recovery.
+      final discountedTotal = flows[i] / factor;
+      if (recovery > 0 && covers(-cumulative, discountedTotal)) {
+        return i.toDouble();
+      }
+      cumulative += discountedTotal;
     }
     return null;
   }

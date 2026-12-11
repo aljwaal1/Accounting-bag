@@ -755,8 +755,11 @@ class _FeasibilityState extends State<FeasibilityScreen>
           final npv = FeasibilityAnalysis.npv(rate / 100, flows);
           if (!npv.isFinite) return amountError();
           final irr = FeasibilityAnalysis.irr(flows);
-          final discounted =
-              FeasibilityAnalysis.discountedPayback(rate / 100, flows);
+          final discounted = FeasibilityAnalysis.discountedPayback(
+            rate / 100,
+            flows,
+            terminalRecovery: terminal,
+          );
           final colors = Theme.of(context).colorScheme;
               final positive = npv > 0;
               final unfavorable = npv < 0;
@@ -824,7 +827,9 @@ class _FeasibilityState extends State<FeasibilityScreen>
                               'لا يمكن عرض معدل عائد داخلي وحيد موثوق لهذه التدفقات.',
                               'A reliable single IRR cannot be shown for these cash flows.',
                             )
-                          : '${(irr * 100).toStringAsFixed(2)}%',
+                          : irr < -0.99995
+                              ? t('بين ‎−100% و‎−99.99%', 'Between −100% and −99.99%')
+                              : '${(irr * 100).toStringAsFixed(2)}%',
                     ),
                   ),
                   ListTile(
@@ -833,6 +838,9 @@ class _FeasibilityState extends State<FeasibilityScreen>
                         ? t('لا يُسترد خلال مدة الدراسة',
                             'Not recovered during forecast')
                         : '${discounted.toStringAsFixed(2)} ${t('سنة', 'years')}')),
+                Text(t(
+                    'يفترض الاسترداد المخصوم توزيع صافي التشغيل على مدار السنة، واستلام القيمة المستردة في آخر سنة عند نهايتها.',
+                    'Discounted payback spreads net operating cash flow within each year and places terminal recovery at the end of the last year.')),
                 Text(t(
                     'التدفقات النقدية السنوية (السنة صفر = الاستثمار الأولي)',
                     'Annual cash flows (year zero = initial outlay)')),

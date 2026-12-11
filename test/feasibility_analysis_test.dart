@@ -38,6 +38,61 @@ void main() {
       closeTo(1.6666667, 0.00001),
     );
   });
+  test('IRR brackets deep losses without expanding below -100 percent', () {
+    // -100000 + 1/(1+r) = 0, so 1+r = 0.00001.
+    expect(FeasibilityAnalysis.irr([-100000, 1]), closeTo(-0.99999, 1e-13));
+    // (1+r)^30 = 1e-30, so 1+r = 0.1. Direct discounting
+    // near -100 percent overflows, even though the root is ordinary.
+    expect(
+      FeasibilityAnalysis.irr([-1, ...List<double>.filled(29, 0), 1e-30]),
+      closeTo(-0.9, 1e-13),
+    );
+  });
+
+  test('multiple sign changes still suppress a single IRR', () {
+    expect(FeasibilityAnalysis.irr([-100, 230, -132]), isNull);
+  });
+
+  test('payback does not distribute terminal recovery through the year', () {
+    expect(
+      FeasibilityAnalysis.discountedPayback(0, [
+        -100,
+        120,
+      ], terminalRecovery: 120),
+      1,
+    );
+    expect(
+      FeasibilityAnalysis.discountedPayback(.10, [
+        -100,
+        55,
+        121,
+      ], terminalRecovery: 121),
+      2,
+    );
+    expect(
+      FeasibilityAnalysis.discountedPayback(0, [
+        -100,
+        60,
+        160,
+      ], terminalRecovery: 100),
+      closeTo(1 + 40 / 60, 1e-12),
+    );
+    expect(
+      FeasibilityAnalysis.discountedPayback(.10, [
+        -100,
+        110,
+      ], terminalRecovery: 110),
+      1,
+    );
+    expect(
+      FeasibilityAnalysis.discountedPayback(0, [
+        -100,
+        20,
+      ], terminalRecovery: 90),
+      isNull,
+    );
+  });
+
   test('reject invalid discount rate', () {
     expect(() => FeasibilityAnalysis.npv(-1, [-100, 110]), throwsArgumentError);
   });

@@ -2,7 +2,7 @@ name: Verify and build Accounting Bag Android
 
 on:
   push:
-    branches: [main, feature/accounting-bag-quality-review]
+    branches: [main, feature/accounting-bag-quality-review, review/android-final-dec11]
   pull_request:
     branches: [main]
   workflow_dispatch:
