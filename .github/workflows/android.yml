@@ -70,13 +70,32 @@ jobs:
             rm -f test/widget_test.dart
           fi
           flutter pub get --enforce-lockfile
+      - name: Isolate test installation from the existing Accounting Bag
+        if: github.ref == 'refs/heads/review/android-final-dec11'
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle_file=android/app/build.gradle.kts
+          manifest=android/app/src/main/AndroidManifest.xml
+          grep -F 'applicationId = "com.explapp.accounting_bag"' "$gradle_file"
+          grep -F 'android:label="accounting_bag"' "$manifest"
+          grep -F 'android:name=".MainActivity"' "$manifest"
+          sed -i 's/applicationId = "com.explapp.accounting_bag"/applicationId = "com.explapp.accounting_bag.review"/' "$gradle_file"
+          sed -i -e 's/android:label="accounting_bag"/android:label="Accounting Bag Review"/' -e 's/android:name=".MainActivity"/android:name="com.explapp.accounting_bag.MainActivity"/' "$manifest"
+          grep -F 'applicationId = "com.explapp.accounting_bag.review"' "$gradle_file"
+          grep -F 'android:label="Accounting Bag Review"' "$manifest"
+          grep -F 'android:name="com.explapp.accounting_bag.MainActivity"' "$manifest"
       - name: Build release APK (no debug fallback)
         run: |
           set -o pipefail
-          flutter build apk --release --no-pub 2>&1 | tee release-build.log
+          extra_args=()
+          if [[ "$GITHUB_REF" == "refs/heads/review/android-final-dec11" ]]; then
+            extra_args+=(--build-number 5)
+          fi
+          flutter build apk --release --no-pub "${extra_args[@]}" 2>&1 | tee release-build.log
       - name: Verify APK archive, package and signature
         env:
-          EXPECTED_PACKAGE: com.explapp.accounting_bag
+          EXPECTED_PACKAGE: ${{ github.ref == 'refs/heads/review/android-final-dec11' && 'com.explapp.accounting_bag.review' || 'com.explapp.accounting_bag' }}
         run: |
           set -euo pipefail
           mkdir -p release
