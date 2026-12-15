@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'number_input.dart';
+import 'break_even_math.dart';
 import 'project_store.dart';
 import 'history_export.dart';
 import 'dart:convert';
@@ -75,7 +76,12 @@ class _ProfessionalToolsState extends State<ProfessionalTools>{
           final r=ProfessionalMath.income(v[0],v[1],v[2],v[3],v[4],v[5]);
           add(t('مجمل الربح','Gross profit'),r[0]);add(t('الربح التشغيلي','Operating profit'),r[1]);add(t('الربح قبل التمويل وضريبة الدخل','Profit before financing and income taxes'),r[2]);add(t('الربح قبل الضريبة','Profit before tax'),r[3]);add(t('ربح الفترة','Profit for period'),r[4]);break;
         case 1:add(t('فرق المعادلة','Equation difference'),ProfessionalMath.balance(v[0],v[1],v[2]));break;
-        case 2:final r=ProfessionalMath.breakEven(v[0],v[1],v[2]);add(t('وحدات التعادل','Break-even units'),r==null||!r.isFinite?null:r.ceilToDouble());break;
+        case 2:
+          final units=minimumBreakEvenUnits(v[0],v[1],v[2]);
+          add(t('هامش المساهمة للوحدة','Contribution per unit'),v[1]-v[2]);
+          results.add("${t('أقل عدد وحدات للتعادل','Minimum whole units to break even')}: ${units?.toString() ?? t('غير معرف','Undefined')}");
+          if(units!=null)add(t('مبيعات هذا العدد من الوحدات','Sales at that unit count'),units.toDouble()*v[1]);
+          break;
         case 3:add(t('صافي القيمة القابلة للتحقق','Net realizable value'),v[1]-v[2]-v[3]);add(t('تخفيض قيمة المخزون','Inventory write-down'),ProfessionalMath.nrvWriteDown(v[0],v[1],v[2],v[3]));break;
         case 4:final tax=ProfessionalMath.vatInclusive(v[0],v[1]);add(t('الضريبة','Tax'),tax);add(t('المبلغ قبل الضريبة','Net amount'),v[0]-tax);break;
         case 5:if(v[4]<=100)add('WACC',ProfessionalMath.wacc(v[0],v[1],v[2],v[3],v[4]),suffix:'%');break;
@@ -88,6 +94,7 @@ class _ProfessionalToolsState extends State<ProfessionalTools>{
       const SizedBox(height:12),
       if(mode==0)Text(t('نموذج مبسط لمنشأة غير مالية دون عمليات متوقفة. IFRS 18 يسري للفترات التي تبدأ في 1 يناير 2027 أو بعده، مع السماح بالتطبيق المبكر. لا يمثل قائمة مكتملة أو تصنيفًا لجميع المنشآت.','Simplified non-financial entity without discontinued operations. IFRS 18 applies from 1 January 2027, early application permitted. Not a complete statement or universal classification.')),
       if(mode==6)Text(t('تسوية مبسطة للنقد والنقد المعادل وفق IAS 7، وليست قائمة تدفقات كاملة. أدخل صافي التدفقات بإشاراتها بعد تصنيفها.','Simplified IAS 7 cash and cash equivalents reconciliation, not a complete statement. Enter signed net flows after classification.')),
+      if(mode==2)Text(t('الحساب يفترض ثبات سعر الوحدة وتكلفتها المتغيرة والتكاليف الثابتة. لا توجد نقطة تعادل إذا كان هامش المساهمة للوحدة صفرًا أو سالبًا.','Assumes fixed prices and costs. No break-even point exists when contribution per unit is zero or negative.')),
       if(mode==3)Text(t('تخفيض المخزون لا يتجاوز تكلفته؛ افحص أي التزام إضافي بصورة منفصلة.','Write-down capped at inventory cost; assess additional obligations separately.')),
       for(var i=0;i<labels.length;i++)Padding(padding:const EdgeInsets.symmetric(vertical:5),child:TextField(controller:fields[i],keyboardType:TextInputType.numberWithOptions(decimal:true,signed:signed.contains(i)),decoration:InputDecoration(labelText:labels[i]),onChanged:(_)=>setState((){}))),
       Wrap(spacing:8,children:[
