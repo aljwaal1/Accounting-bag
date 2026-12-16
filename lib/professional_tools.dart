@@ -26,6 +26,7 @@ class ProfessionalTools extends StatefulWidget {
 }
 class _ProfessionalToolsState extends State<ProfessionalTools>{
   int mode=0;
+  bool saving=false;
   final fields=List.generate(6,(_)=>TextEditingController());
   String t(String ar,String en)=>widget.en?en:ar;
   @override void dispose(){for(final c in fields){c.dispose();}super.dispose();}
@@ -90,7 +91,7 @@ class _ProfessionalToolsState extends State<ProfessionalTools>{
       }
     }
     return ListView(padding:const EdgeInsets.all(12),children:[
-      Wrap(spacing:6,runSpacing:4,children:[for(var i=0;i<names.length;i++)ChoiceChip(label:Text(names[i]),selected:mode==i,onSelected:(_)=>setState((){mode=i;for(final c in fields){c.clear();}}))]),
+      Wrap(spacing:6,runSpacing:4,children:[for(var i=0;i<names.length;i++)ChoiceChip(label:Text(names[i]),selected:mode==i,onSelected:(selected){if(!selected||mode==i)return;setState((){mode=i;for(final c in fields){c.clear();}});})]),
       const SizedBox(height:12),
       if(mode==0)Text(t('نموذج مبسط لمنشأة غير مالية دون عمليات متوقفة. IFRS 18 يسري للفترات التي تبدأ في 1 يناير 2027 أو بعده، مع السماح بالتطبيق المبكر. لا يمثل قائمة مكتملة أو تصنيفًا لجميع المنشآت.','Simplified non-financial entity without discontinued operations. IFRS 18 applies from 1 January 2027, early application permitted. Not a complete statement or universal classification.')),
       if(mode==6)Text(t('تسوية مبسطة للنقد والنقد المعادل وفق IAS 7، وليست قائمة تدفقات كاملة. أدخل صافي التدفقات بإشاراتها بعد تصنيفها.','Simplified IAS 7 cash and cash equivalents reconciliation, not a complete statement. Enter signed net flows after classification.')),
@@ -99,16 +100,31 @@ class _ProfessionalToolsState extends State<ProfessionalTools>{
       for(var i=0;i<labels.length;i++)Padding(padding:const EdgeInsets.symmetric(vertical:5),child:TextField(controller:fields[i],keyboardType:TextInputType.numberWithOptions(decimal:true,signed:signed.contains(i)),decoration:InputDecoration(labelText:labels[i]),onChanged:(_)=>setState((){}))),
       Wrap(spacing:8,children:[
         OutlinedButton.icon(onPressed:showHistory,icon:const Icon(Icons.history),label:Text(t('السجل','History'))),
-        FilledButton.icon(onPressed:!valid||results.isEmpty?null:() async {
+        FilledButton.icon(onPressed:!valid||results.isEmpty||saving?null:() async {
+          if(saving)return;
+          setState(()=>saving=true);
           try {
             await ProjectStore.saveCalculation(names[mode],{'mode':mode,'inputs':Map.fromIterables(labels,values),'results':results});
             if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(t('تم الحفظ','Saved'))));
           }catch(_){
             if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(t('تعذر الحفظ','Save failed'))));
+          }finally{
+            if(mounted)setState(()=>saving=false);
           }
-        },icon:const Icon(Icons.save),label:Text(t('حفظ الحساب','Save calculation')))
+        },icon:const Icon(Icons.save),label:Text(saving?t('جارٍ الحفظ…','Saving…'):t('حفظ الحساب','Save calculation')))
       ]),
-      Card(child:Padding(padding:const EdgeInsets.all(16),child:Text(results.isEmpty?t('أدخل قيمًا صحيحة','Enter valid values'):results.join('\n'),style:const TextStyle(fontSize:16)))),
+      Card(child:Padding(
+        padding:const EdgeInsets.all(16),
+        child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Text(t('نتائج الحساب','Calculation results'),style:Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height:8),
+          if(results.isEmpty)Text(t('أدخل قيمًا صحيحة','Enter valid values')),
+          for(final line in results) Padding(
+            padding:const EdgeInsets.only(bottom:8),
+            child:SelectableText(line,style:Theme.of(context).textTheme.bodyLarge),
+          ),
+        ]),
+      )),
     ]);
   }
 }
