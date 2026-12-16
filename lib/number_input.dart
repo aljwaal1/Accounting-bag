@@ -6,5 +6,10 @@ double? parseAccountingNumber(String input) {
   }).join();
   if(s.contains(',')&&!RegExp(r'^[+-]?\d{1,3}(,\d{3})+(\.\d+)?$').hasMatch(s))return null;
   final value=double.tryParse(s.replaceAll(',',''));
-  return value!=null&&value.isFinite?value:null;
+  if (value == null || !value.isFinite) return null;
+  // A nonzero significand that underflows must not be treated as a real zero.
+  if (value == 0 && RegExp(r'[1-9]').hasMatch(s.split(RegExp('[eE]')).first)) {
+    return null;
+  }
+  return value;
 }
